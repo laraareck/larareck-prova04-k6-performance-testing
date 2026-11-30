@@ -1,10 +1,11 @@
 import { htmlReport } from 'https://raw.githubusercontent.com/benc-uk/k6-reporter/latest/dist/bundle.js';
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.1/index.js';
 import http from 'k6/http';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 import { Trend, Rate } from 'k6/metrics';
 
-export const getContactsDuration = new Trend('get_contacts', true);
+export const getPostsDuration = new Trend('get_posts', true);
+export const createPostDuration = new Trend('create_post', true);
 export const RateContentOK = new Rate('content_OK');
 
 export const options = {
@@ -29,7 +30,7 @@ export function handleSummary(data) {
 }
 
 export default function () {
-  const baseUrl = 'https://test.k6.io/';
+  const baseUrl = 'https://jsonplaceholder.typicode.com';
 
   const params = {
     headers: {
@@ -37,15 +38,34 @@ export default function () {
     }
   };
 
-  const OK = 200;
-
-  const res = http.get(`${baseUrl}`, params);
-
-  getContactsDuration.add(res.timings.duration);
-
-  RateContentOK.add(res.status === OK);
-
-  check(res, {
-    'GET Contacts - Status 200': () => res.status === OK
+  // Cenário 1: listar posts (GET)
+  const resList = http.get(`${baseUrl}/posts`, params);
+  getPostsDuration.add(resList.timings.duration);
+  RateContentOK.add(resList.status === 200);
+  check(resList, {
+    'GET /posts - status 200': (r) => r.status === 200,
+    'GET /posts - retorna lista': (r) => Array.isArray(r.json())
   });
+
+  // Cenário 2: buscar um post específico (GET por id)
+  const resOne = http.get(`${baseUrl}/posts/1`, params);
+  check(resOne, {
+    'GET /posts/1 - status 200': (r) => r.status === 200,
+    'GET /posts/1 - id correto': (r) => r.json('id') === 1
+  });
+
+  // Cenário 3: criar um post (POST)
+  const payload = JSON.stringify({
+    title: 'teste k6',
+    body: 'teste de carga',
+    userId: 1
+  });
+  const resCreate = http.post(`${baseUrl}/posts`, payload, params);
+  createPostDuration.add(resCreate.timings.duration);
+  check(resCreate, {
+    'POST /posts - status 201': (r) => r.status === 201,
+    'POST /posts - retorna id': (r) => r.json('id') !== undefined
+  });
+
+  sleep(1);
 }
